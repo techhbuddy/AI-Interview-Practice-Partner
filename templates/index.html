@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI Interview Practice Partner</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <h1>AI Interview Practice Partner</h1>
+      </header>
+
+      <section class="controls">
+        <label for="role">Choose role:</label>
+        <select id="role">
+          <option>Software Engineer</option>
+          <option>Sales</option>
+          <option>Product Manager</option>
+          <option>Retail Associate</option>
+        </select>
+        <button id="startBtn">Start Interview</button>
+      </section>
+
+      <section class="chat-window">
+        <div id="messages" class="messages"></div>
+      </section>
+
+      <form id="chatForm" class="chat-form" onsubmit="return false;">
+        <input id="inputMsg" type="text" placeholder="Type your answer here..." autocomplete="off" disabled />
+        <button id="sendBtn" type="button" disabled>Send</button>
+      </form>
+
+      <footer>
+        <small>Type "end interview" to finish and receive structured feedback.</small>
+      </footer>
+    </div>
+
+    <script>
+      let sessionId = null;
+
+      const startBtn = document.getElementById('startBtn');
+      const roleSelect = document.getElementById('role');
+      const messagesEl = document.getElementById('messages');
+      const inputMsg = document.getElementById('inputMsg');
+      const sendBtn = document.getElementById('sendBtn');
+
+      function appendMessage(author, text) {
+        const wrap = document.createElement('div');
+        wrap.className = 'message ' + (author === 'user' ? 'user' : 'assistant');
+        const who = document.createElement('div');
+        who.className = 'who';
+        who.textContent = author === 'user' ? 'You' : 'Interviewer';
+        const content = document.createElement('div');
+        content.className = 'content';
+        content.textContent = text;
+        wrap.appendChild(who);
+        wrap.appendChild(content);
+        messagesEl.appendChild(wrap);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
+
+      startBtn.addEventListener('click', async () => {
+        const role = roleSelect.value;
+        startBtn.disabled = true;
+        startBtn.textContent = 'Starting...';
+        try {
+          const res = await fetch('/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role }),
+          });
+          const data = await res.json();
+          sessionId = data.session_id;
+          appendMessage('assistant', data.assistant_message);
+          inputMsg.disabled = false;
+          sendBtn.disabled = false;
+          inputMsg.focus();
+        } catch (err) {
+          appendMessage('assistant', 'Error starting interview: ' + err.message);
+        } finally {
+          startBtn.disabled = false;
+          startBtn.textContent = 'Start Interview';
+        }
+      });
+
+      sendBtn.addEventListener('click', async () => {
+        const text = inputMsg.value.trim();
+        if (!text || !sessionId) return;
+        appendMessage('user', text);
+        inputMsg.value = '';
+        inputMsg.disabled = true;
+        sendBtn.disabled = true;
+        try {
+          const res = await fetch('/message', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId, message: text }),
+          });
+          const data = await res.json();
+          if (data.ended) {
+            const feedback = data.feedback;
+            appendMessage('assistant', 'Interview ended. Here is your feedback:');
+            // pretty-print feedback
+            const pre = document.createElement('pre');
+            pre.className = 'feedback';
+            pre.textContent = JSON.stringify(feedback, null, 2);
+            messagesEl.appendChild(pre);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+            inputMsg.disabled = true;
+            sendBtn.disabled = true;
+            sessionId = null;
+          } else {
+            appendMessage('assistant', data.assistant_message || 'No response');
+            inputMsg.disabled = false;
+            sendBtn.disabled = false;
+            inputMsg.focus();
+          }
+        } catch (err) {
+          appendMessage('assistant', 'Error sending message: ' + err.message);
+          inputMsg.disabled = false;
+          sendBtn.disabled = false;
+        }
+      });
+
+      // allow Enter to send
+      inputMsg.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          sendBtn.click();
+        }
+      });
+    </script>
+  </body>
+</html>
